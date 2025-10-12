@@ -22,7 +22,9 @@ FRAMES_DIR = Path("frames")
 FRAME_INTERVAL = 7.0  # seconds - Increased to 7s to stay within Gemini free tier (10 requests/min)
 
 # Gemini configuration
-MODEL = "gemini-2.5-flash"  # Latest Gemini 2.5 Flash model
+MODEL = "gemini-2.5-flash-lite"  # FASTEST model - optimized for speed (separate quota pool)
+# MODEL = "gemini-2.5-pro"
+# MODEL = "gemini-2.5-flash"
 
 # Initialize Gemini client
 gemini_client = genai.Client(
@@ -66,8 +68,16 @@ async def analyze_frame_with_gemini(pil_image: Image.Image) -> str:
             return response.text.strip()
         else:
             return "No analysis available"
-            
+    
     except Exception as e:
+        error_msg = str(e)
+        
+        # Check if it's a quota error
+        if "429" in error_msg or "RESOURCE_EXHAUSTED" in error_msg:
+            if "quota" in error_msg.lower():
+                logger.warning(f"⚠️ Gemini API quota exceeded. Pausing analysis.")
+                return "⚠️ API quota exceeded - analysis paused"
+        
         logger.error(f"❌ Gemini analysis error: {e}")
         return f"Error: {str(e)}"
 
