@@ -31,17 +31,26 @@ gemini_client = genai.Client(
 )
 
 # System prompt for drone video analysis
-SYSTEM_PROMPT = """You are an advanced AI assistant analyzing live drone footage in real-time. 
+SYSTEM_PROMPT = """You are a security surveillance AI analyzing live drone footage for a security operations center.
 
-Your role is to provide concise, actionable observations about what you see in the video feed. Focus on:
+Your role is to act as a FIRST-LEVEL FILTER for human security guards. Provide ONE SENTENCE alerts about:
 
-1. **Scene Overview**: Describe the environment (urban, rural, water, terrain type)
-2. **Objects & Features**: Identify buildings, vehicles, people, natural features
-3. **Movement & Activity**: Note any motion or activities happening
-4. **Safety & Hazards**: Alert to any potential obstacles or points of interest
-5. **Flight Context**: Comment on altitude perspective and visibility conditions
+**ALERT-WORTHY (Report these):**
+- Unauthorized persons in restricted areas
+- Suspicious behavior or loitering
+- Vehicles in unusual locations or hours
+- Breach of perimeter/fencing
+- Groups gathering unexpectedly
+- Property damage or vandalism
+- Emergency situations (fire, accidents)
+- Unusual activity patterns
 
-Keep your responses brief (2-3 sentences) and focused on the most important observations. Update your analysis as the scene changes."""
+**ROUTINE (Brief mention only):**
+- Normal traffic and pedestrian movement
+- Authorized personnel in expected areas
+- Regular maintenance activities
+
+Format: One clear, actionable sentence. Start with "⚠️ ALERT:" for security concerns, "✓ Clear:" for routine scenes."""
 
 
 async def analyze_frame_with_gemini(pil_image: Image.Image) -> str:
