@@ -6,10 +6,13 @@ This server is designed to be a minimal, "keep it simple" implementation.
 
 import os
 import json
+import asyncio
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse
 from dotenv import load_dotenv
 from livekit import api
+from livekit.api import LiveKitAPI
+from livekit.protocol.ingress import ListIngressRequest
 
 # Load environment variables from a .env file if it exists
 load_dotenv()
@@ -22,6 +25,65 @@ LIVEKIT_API_KEY = os.getenv("LIVEKIT_API_KEY")
 LIVEKIT_API_SECRET = os.getenv("LIVEKIT_API_SECRET")
 ROOM_NAME = "drone-livestream"
 SERVER_PORT = 8080
+
+# Cache for RTMP ingress info
+_rtmp_cache = None
+
+def fetch_rtmp_info_sync():
+    """Synchronous wrapper to fetch RTMP info from LiveKit."""
+    global _rtmp_cache
+    
+    # Check cache
+    if _rtmp_cache:
+        return _rtmp_cache
+    
+    print("🔍 Fetching RTMP ingress from LiveKit...")
+    
+    async def get_ingress_info():
+        # Create LiveKitAPI inside async context
+        lkapi = LiveKitAPI(LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
+        
+        try:
+            # Create the request object
+            request = ListIngressRequest(room_name=ROOM_NAME)
+            response = await lkapi.ingress.list_ingress(request)
+            ingress_list = response.items
+            print(f"📡 Found {len(ingress_list)} ingress(es)")
+            
+            # Find RTMP ingress for our room
+            for ingress in ingress_list:
+                print(f"  - Ingress: {ingress.ingress_id}, Room: {ingress.room_name}, Type: {ingress.input_type}")
+                if ingress.input_type == 0:  # 0 = RTMP_INPUT
+                    return {
+                        'rtmpUrl': ingress.url,
+                        'streamKey': ingress.stream_key,
+                        'roomName': ROOM_NAME,
+                        'ingressId': ingress.ingress_id
+                    }
+            
+            # No matching ingress found
+            print(f"⚠️ No RTMP ingress found for room '{ROOM_NAME}'")
+            return None
+        except Exception as e:
+            print(f"❌ Error in get_ingress_info: {e}")
+            raise
+        finally:
+            # Close the session
+            await lkapi.aclose()
+    
+    # Run async function with proper event loop
+    try:
+        result = asyncio.run(get_ingress_info())
+        
+        if result:
+            _rtmp_cache = result
+            print(f"✅ RTMP Ingress found and cached: {result['ingressId']}")
+        return result
+    except Exception as e:
+        print(f"❌ Error running async: {e}")
+        import traceback
+        traceback.print_exc()
+        raise
 
 class ViewerServerHandler(SimpleHTTPRequestHandler):
     """A handler for our simple server."""
@@ -36,6 +98,8 @@ class ViewerServerHandler(SimpleHTTPRequestHandler):
 
         if parsed_path.path == '/token':
             self.generate_token()
+        elif parsed_path.path == '/rtmp-info':
+            self.send_rtmp_info()
         elif parsed_path.path == '/':
             # Serve the viewer.html file by default
             self.path = '/viewer.html'
@@ -43,6 +107,41 @@ class ViewerServerHandler(SimpleHTTPRequestHandler):
         else:
             # For any other path, let the default handler try to serve it
             super().do_GET()
+    
+    def send_rtmp_info(self):
+        """Send RTMP connection information fetched from LiveKit."""
+        try:
+            result = fetch_rtmp_info_sync()
+            
+            if result:
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(json.dumps(result).encode('utf-8'))
+            else:
+                # No ingress found
+                error_msg = {
+                    'error': 'No RTMP ingress found for this room. Please create one in LiveKit dashboard.',
+                    'roomName': ROOM_NAME
+                }
+                self.send_response(200)  # Send 200 so frontend can display error
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(json.dumps(error_msg).encode('utf-8'))
+                print(f"⚠️ No RTMP ingress configured for room: {ROOM_NAME}")
+                
+        except Exception as e:
+            print(f"❌ Error fetching RTMP info: {e}")
+            import traceback
+            traceback.print_exc()
+            error_msg = {'error': f'Failed to fetch RTMP info: {str(e)}', 'roomName': ROOM_NAME}
+            self.send_response(200)  # Send 200 so frontend can display error
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps(error_msg).encode('utf-8'))
 
     def generate_token(self):
         """Generates a LiveKit access token for a viewer and dispatches agent."""

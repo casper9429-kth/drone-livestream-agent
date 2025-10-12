@@ -138,6 +138,122 @@
             z-index: 5;
         }
         
+        #rtmp-info {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            padding: clamp(10px, 2vw, 15px) clamp(15px, 3vw, 20px);
+            background: rgba(0, 0, 0, 0.9);
+            backdrop-filter: blur(10px);
+            border-radius: 8px;
+            border: 1px solid rgba(74, 158, 255, 0.3);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.7);
+            z-index: 5;
+            max-width: 400px;
+            font-size: clamp(0.75em, 1.8vw, 0.85em);
+        }
+        
+        #rtmp-info h3 {
+            color: #4a9eff;
+            margin: 0 0 10px 0;
+            font-size: 1.1em;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        #rtmp-info h3::before {
+            content: '📡';
+        }
+        
+        .rtmp-field {
+            margin: 8px 0;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        
+        .rtmp-field label {
+            color: #888;
+            font-size: 0.9em;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .rtmp-value {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .rtmp-field input {
+            flex: 1;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(74, 158, 255, 0.2);
+            border-radius: 4px;
+            padding: 6px 10px;
+            color: #e0e0e0;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+            outline: none;
+        }
+        
+        .rtmp-field input:focus {
+            border-color: #4a9eff;
+            background: rgba(74, 158, 255, 0.1);
+        }
+        
+        .copy-btn {
+            background: #4a9eff;
+            border: none;
+            border-radius: 4px;
+            padding: 6px 12px;
+            color: #000;
+            font-weight: 600;
+            font-size: 0.85em;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        
+        .copy-btn:hover {
+            background: #00d4ff;
+        }
+        
+        .copy-btn:active {
+            background: #3a8edf;
+        }
+        
+        .toggle-btn {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: rgba(0, 0, 0, 0.9);
+            border: 1px solid rgba(74, 158, 255, 0.3);
+            border-radius: 8px;
+            padding: 10px 15px;
+            color: #4a9eff;
+            font-size: clamp(0.8em, 2vw, 0.9em);
+            cursor: pointer;
+            z-index: 6;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: background 0.2s;
+        }
+        
+        .toggle-btn:hover {
+            background: rgba(74, 158, 255, 0.1);
+        }
+        
+        .toggle-btn::before {
+            content: '📡';
+        }
+        
+        #rtmp-info.hidden {
+            display: none;
+        }
+        
         #chat-container {
             position: absolute;
             bottom: clamp(20px, 4vw, 40px);
@@ -300,6 +416,31 @@
     </header>
     
     <main>
+        <button id="toggle-rtmp" class="toggle-btn">RTMP Setup</button>
+        <div id="rtmp-info" class="hidden">
+            <h3>Stream Setup</h3>
+            <div class="rtmp-field">
+                <label>RTMP URL:</label>
+                <div class="rtmp-value">
+                    <input type="text" id="rtmp-url" readonly>
+                    <button class="copy-btn" onclick="copyToClipboard('rtmp-url')">Copy</button>
+                </div>
+            </div>
+            <div class="rtmp-field">
+                <label>Stream Key:</label>
+                <div class="rtmp-value">
+                    <input type="text" id="stream-key" readonly>
+                    <button class="copy-btn" onclick="copyToClipboard('stream-key')">Copy</button>
+                </div>
+            </div>
+            <div class="rtmp-field">
+                <label>Room:</label>
+                <div class="rtmp-value">
+                    <input type="text" id="room-name" readonly>
+                </div>
+            </div>
+        </div>
+        
         <div id="status">Connecting...</div>
         <div id="video-container">
             <!-- Videos will be inserted here with chat overlay -->
@@ -316,6 +457,58 @@
         const videoContainer = document.getElementById('video-container');
         const statusDiv = document.getElementById('status');
         let messagesDiv = null; // Will be created with video wrapper
+        
+        // Toggle RTMP info panel
+        document.getElementById('toggle-rtmp').addEventListener('click', function() {
+            const rtmpInfo = document.getElementById('rtmp-info');
+            rtmpInfo.classList.toggle('hidden');
+        });
+        
+        // Copy to clipboard function
+        window.copyToClipboard = function(elementId) {
+            const input = document.getElementById(elementId);
+            input.select();
+            input.setSelectionRange(0, 99999); // For mobile
+            document.execCommand('copy');
+            
+            // Visual feedback
+            const btn = event.target;
+            const originalText = btn.textContent;
+            btn.textContent = '✓ Copied';
+            setTimeout(() => {
+                btn.textContent = originalText;
+            }, 2000);
+        };
+        
+        // Load RTMP info
+        async function loadRTMPInfo() {
+            try {
+                const resp = await fetch('/rtmp-info');
+                if (resp.ok) {
+                    const data = await resp.json();
+                    if (data.error) {
+                        document.getElementById('rtmp-url').value = 'Error: ' + data.error;
+                        document.getElementById('stream-key').value = 'N/A';
+                        document.getElementById('room-name').value = data.roomName || 'N/A';
+                    } else {
+                        document.getElementById('rtmp-url').value = data.rtmpUrl;
+                        document.getElementById('stream-key').value = data.streamKey;
+                        document.getElementById('room-name').value = data.roomName;
+                    }
+                } else {
+                    const data = await resp.json();
+                    document.getElementById('rtmp-url').value = 'Error: ' + (data.error || 'Failed to fetch');
+                    document.getElementById('stream-key').value = 'N/A';
+                }
+            } catch (error) {
+                console.error('Failed to load RTMP info:', error);
+                document.getElementById('rtmp-url').value = 'Error: Could not connect to server';
+                document.getElementById('stream-key').value = 'N/A';
+            }
+        }
+        
+        // Load RTMP info on page load
+        loadRTMPInfo();
         
         function createChatOverlay() {
             const chatContainer = document.createElement('div');

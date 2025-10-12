@@ -19,7 +19,7 @@ logger = logging.getLogger("drone-agent")
 
 # Frame capture settings
 FRAMES_DIR = Path("frames")
-FRAME_INTERVAL = 7.0  # seconds - Increased to 7s to stay within Gemini free tier (10 requests/min)
+FRAME_INTERVAL = 6.0  # seconds - Increased to 7s to stay within Gemini free tier (10 requests/min)
 
 # Gemini configuration
 MODEL = "gemini-2.5-flash-lite"  # FASTEST model - optimized for speed (separate quota pool)
