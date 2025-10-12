@@ -31,26 +31,18 @@ gemini_client = genai.Client(
 )
 
 # System prompt for drone video analysis
-SYSTEM_PROMPT = """You are a security surveillance AI analyzing live drone footage for a security operations center.
+# System prompt for Gemini vision analysis
+SYSTEM_PROMPT = """You are a security surveillance AI monitoring a live drone video feed.
+Your PRIMARY job is to detect HUMAN PRESENCE in unauthorized or unusual locations.
 
-Your role is to act as a FIRST-LEVEL FILTER for human security guards. Provide ONE SENTENCE alerts about:
+Respond in ONE SHORT SENTENCE using this format:
+- If you see PEOPLE/HUMANS in areas where they shouldn't be: "⚠️ ALERT: [describe the human activity and location]"
+- If you see people in normal/expected locations OR no people at all: "✓ Clear: [brief description]"
 
-**ALERT-WORTHY (Report these):**
-- Unauthorized persons in restricted areas
-- Suspicious behavior or loitering
-- Vehicles in unusual locations or hours
-- Breach of perimeter/fencing
-- Groups gathering unexpectedly
-- Property damage or vandalism
-- Emergency situations (fire, accidents)
-- Unusual activity patterns
-
-**ROUTINE (Brief mention only):**
-- Normal traffic and pedestrian movement
-- Authorized personnel in expected areas
-- Regular maintenance activities
-
-Format: One clear, actionable sentence. Start with "⚠️ ALERT:" for security concerns, "✓ Clear:" for routine scenes."""
+IMPORTANT: 
+- Old infrastructure, abandoned buildings, equipment, or empty areas are NORMAL - do not alert on these
+- ONLY alert if you detect actual HUMAN PRESENCE in suspicious, restricted, or unusual areas
+- Focus on: unauthorized persons, people in dangerous zones, trespassers, unusual human movements"""
 
 
 async def analyze_frame_with_gemini(pil_image: Image.Image) -> str:
@@ -84,11 +76,11 @@ async def process_video_frames(video_stream: rtc.VideoStream):
     """
     Process video frames from the stream and save them to disk.
     Keeps up with real-time stream by discarding intermediate frames.
-    Analyzes frames with Gemini AI.
+    Analyzes frames with Gemini AI in parallel - always using the LATEST frame.
     """
     FRAMES_DIR.mkdir(exist_ok=True)
     logger.info(f"📸 Starting frame capture to {FRAMES_DIR.absolute()}")
-    logger.info(f"🤖 Gemini AI vision analysis enabled")
+    logger.info(f"🤖 Gemini AI vision analysis enabled (parallel processing - latest frame only)")
     
     # Fixed filename that will be overwritten
     filename = "current_frame.jpg"
@@ -97,44 +89,83 @@ async def process_video_frames(video_stream: rtc.VideoStream):
     frame_count = 0
     last_save_time = 0
     
-    async for event in video_stream:
-        current_time = asyncio.get_event_loop().time()
-        
-        # Only process frames at the specified interval to keep up with real-time
-        if current_time - last_save_time < FRAME_INTERVAL:
-            continue  # Skip this frame to keep up with stream
-        
-        frame_count += 1
-        last_save_time = current_time
-        
-        # Get the video frame
-        frame = event.frame
-        
-        # Convert to PIL Image
-        img = frame.convert(rtc.VideoBufferType.RGBA)
-        pil_image = Image.frombytes(
-            "RGBA",
-            (img.width, img.height),
-            img.data
-        )
-        
-        # Convert RGBA to RGB
-        rgb_image = pil_image.convert("RGB")
-        
-        # Save frame as JPEG (overwrites previous)
-        rgb_image.save(filepath, "JPEG", quality=85)
-        
-        logger.info(f"💾 Frame #{frame_count} captured")
-        
-        # Analyze frame with Gemini
-        logger.info(f"🔍 Analyzing frame with Gemini AI...")
-        analysis = await analyze_frame_with_gemini(rgb_image)
-        
-        # Print the analysis to terminal
-        logger.info(f"🎯 VISION ANALYSIS:\n{analysis}\n{'='*60}")
-        
-        # Optional: Add separator for readability
-        print("\n" + "="*60)
+    # Shared state for latest frame (no queue - always use latest)
+    latest_frame = {"num": 0, "image": None, "pending": False}
+    latest_frame_lock = asyncio.Lock()
+    
+    # Background task for AI analysis
+    async def analyze_frames():
+        """Background task that continuously analyzes the LATEST frame"""
+        while True:
+            try:
+                # Wait a bit before checking for new frame
+                await asyncio.sleep(0.1)
+                
+                # Check if there's a new frame to analyze
+                async with latest_frame_lock:
+                    if latest_frame["image"] is None or not latest_frame["pending"]:
+                        continue
+                    
+                    # Get the latest frame and mark as being processed
+                    frame_num = latest_frame["num"]
+                    rgb_image = latest_frame["image"]
+                    latest_frame["pending"] = False
+                
+                # Analyze the frame (outside the lock so capture can continue)
+                logger.info(f"🔍 Analyzing latest frame #{frame_num}...")
+                analysis = await analyze_frame_with_gemini(rgb_image)
+                logger.info(f"🎯 VISION ANALYSIS (Frame #{frame_num}):\n{analysis}\n{'='*60}")
+                
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"❌ Analysis task error: {e}")
+    
+    # Start the background analysis task
+    analysis_task = asyncio.create_task(analyze_frames())
+    
+    try:
+        async for event in video_stream:
+            current_time = asyncio.get_event_loop().time()
+            
+            # Only process frames at the specified interval to keep up with real-time
+            if current_time - last_save_time < FRAME_INTERVAL:
+                continue  # Skip this frame to keep up with stream
+            
+            frame_count += 1
+            last_save_time = current_time
+            
+            # Get the video frame
+            frame = event.frame
+            
+            # Convert to PIL Image
+            img = frame.convert(rtc.VideoBufferType.RGBA)
+            pil_image = Image.frombytes(
+                "RGBA",
+                (img.width, img.height),
+                img.data
+            )
+            
+            # Convert RGBA to RGB
+            rgb_image = pil_image.convert("RGB")
+            
+            # Save frame as JPEG (overwrites previous) - fast operation
+            rgb_image.save(filepath, "JPEG", quality=85)
+            logger.info(f"💾 Frame #{frame_count} captured")
+            
+            # Update latest frame (replaces any previous unanalyzed frame)
+            async with latest_frame_lock:
+                latest_frame["num"] = frame_count
+                latest_frame["image"] = rgb_image
+                latest_frame["pending"] = True
+    
+    finally:
+        # Clean up the analysis task
+        analysis_task.cancel()
+        try:
+            await analysis_task
+        except asyncio.CancelledError:
+            pass
 
 
 async def entrypoint(ctx: JobContext):
