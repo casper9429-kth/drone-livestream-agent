@@ -1,0 +1,13 @@
+# LiveKit SDK
+livekit
+livekit-agents>=1.2.14
+livekit-api
+
+# Google Gemini AI
+google-genai>=1.43.0
+
+# Image processing
+Pillow
+
+# Environment variables
+python-dotenv

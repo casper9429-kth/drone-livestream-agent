@@ -1,16 +1,18 @@
 import asyncio
 import logging
+import os
 from pathlib import Path
-from datetime import datetime
 
 from livekit import rtc
 from livekit.agents import AutoSubscribe, JobContext, WorkerOptions, cli
 from PIL import Image
+from google import genai
 
 from dotenv import load_dotenv
 
 # Load environment variables
 load_dotenv()
+
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("drone-agent")
@@ -19,14 +21,65 @@ logger = logging.getLogger("drone-agent")
 FRAMES_DIR = Path("frames")
 FRAME_INTERVAL = 1.5  # seconds
 
+# Gemini configuration
+MODEL = "gemini-2.5-flash"  # Latest Gemini 2.5 Flash model
+
+# Initialize Gemini client
+gemini_client = genai.Client(
+    http_options={"api_version": "v1alpha"},
+    api_key=os.environ.get("GEMINI_API_KEY"),
+)
+
+# System prompt for drone video analysis
+SYSTEM_PROMPT = """You are an advanced AI assistant analyzing live drone footage in real-time. 
+
+Your role is to provide concise, actionable observations about what you see in the video feed. Focus on:
+
+1. **Scene Overview**: Describe the environment (urban, rural, water, terrain type)
+2. **Objects & Features**: Identify buildings, vehicles, people, natural features
+3. **Movement & Activity**: Note any motion or activities happening
+4. **Safety & Hazards**: Alert to any potential obstacles or points of interest
+5. **Flight Context**: Comment on altitude perspective and visibility conditions
+
+Keep your responses brief (2-3 sentences) and focused on the most important observations. Update your analysis as the scene changes."""
+
+
+async def analyze_frame_with_gemini(pil_image: Image.Image) -> str:
+    """
+    Analyze a frame using Gemini vision API.
+    Returns the analysis text.
+    """
+    try:
+        # Create prompt combining system instructions and user request
+        prompt = f"{SYSTEM_PROMPT}\n\nAnalyze this drone footage frame and provide your observations:"
+        
+        # Generate content with Gemini using PIL Image directly
+        response = await asyncio.to_thread(
+            gemini_client.models.generate_content,
+            model=MODEL,
+            contents=[prompt, pil_image]
+        )
+        
+        # Extract the text from response
+        if response and response.text:
+            return response.text.strip()
+        else:
+            return "No analysis available"
+            
+    except Exception as e:
+        logger.error(f"❌ Gemini analysis error: {e}")
+        return f"Error: {str(e)}"
+
 
 async def process_video_frames(video_stream: rtc.VideoStream):
     """
     Process video frames from the stream and save them to disk.
     Keeps up with real-time stream by discarding intermediate frames.
+    Analyzes frames with Gemini AI.
     """
     FRAMES_DIR.mkdir(exist_ok=True)
     logger.info(f"📸 Starting frame capture to {FRAMES_DIR.absolute()}")
+    logger.info(f"🤖 Gemini AI vision analysis enabled")
     
     # Fixed filename that will be overwritten
     filename = "current_frame.jpg"
@@ -56,11 +109,23 @@ async def process_video_frames(video_stream: rtc.VideoStream):
             img.data
         )
         
-        # Convert RGBA to RGB and save as JPEG (overwrites previous)
+        # Convert RGBA to RGB
         rgb_image = pil_image.convert("RGB")
+        
+        # Save frame as JPEG (overwrites previous)
         rgb_image.save(filepath, "JPEG", quality=85)
         
-        logger.info(f"💾 Updated frame (#{frame_count})")
+        logger.info(f"💾 Frame #{frame_count} captured")
+        
+        # Analyze frame with Gemini
+        logger.info(f"🔍 Analyzing frame with Gemini AI...")
+        analysis = await analyze_frame_with_gemini(rgb_image)
+        
+        # Print the analysis to terminal
+        logger.info(f"🎯 VISION ANALYSIS:\n{analysis}\n{'='*60}")
+        
+        # Optional: Add separator for readability
+        print("\n" + "="*60)
 
 
 async def entrypoint(ctx: JobContext):
