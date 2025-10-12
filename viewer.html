@@ -40,6 +40,60 @@
             background-color: #333;
             border-radius: 5px;
         }
+        #chat-container {
+            width: 100%;
+            max-width: 1280px;
+            margin-top: 20px;
+            padding: 20px;
+            background-color: #2a2a2a;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+        }
+        #chat-title {
+            font-size: 1.2em;
+            font-weight: bold;
+            margin-bottom: 15px;
+            color: #4a9eff;
+        }
+        #messages {
+            display: flex;
+            flex-direction: column;
+        }
+        .message {
+            padding: 12px 16px;
+            border-radius: 6px;
+            background-color: #333;
+            border-left: 4px solid #4a9eff;
+            animation: slideIn 0.3s ease-out;
+        }
+        .message.alert {
+            background-color: #4a1a1a;
+            border-left-color: #ff4444;
+            font-weight: bold;
+        }
+        .message.clear {
+            background-color: #1a3a1a;
+            border-left-color: #44ff44;
+        }
+        .message-time {
+            font-size: 0.8em;
+            color: #888;
+            margin-bottom: 4px;
+        }
+        .message-text {
+            font-size: 1em;
+            line-height: 1.4;
+        }
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
     </style>
     <!-- LiveKit Client SDK -->
     <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
@@ -48,12 +102,44 @@
     <h1>LiveKit Drone Viewer</h1>
     <div id="status">Connecting...</div>
     <div id="video-container"></div>
+    <div id="chat-container">
+        <div id="chat-title">🤖 AI Security Analysis</div>
+        <div id="messages"></div>
+    </div>
 
     <script>
         const { Room, RoomEvent } = LivekitClient;
 
         const videoContainer = document.getElementById('video-container');
         const statusDiv = document.getElementById('status');
+        const messagesDiv = document.getElementById('messages');
+
+        function addMessage(text) {
+            // Clear all previous messages - only show the latest
+            messagesDiv.innerHTML = '';
+            
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message';
+            
+            // Check if it's an alert or clear message
+            if (text.includes('⚠️ ALERT:')) {
+                messageDiv.classList.add('alert');
+            } else if (text.includes('✓ Clear:')) {
+                messageDiv.classList.add('clear');
+            }
+            
+            const timeDiv = document.createElement('div');
+            timeDiv.className = 'message-time';
+            timeDiv.textContent = new Date().toLocaleTimeString();
+            
+            const textDiv = document.createElement('div');
+            textDiv.className = 'message-text';
+            textDiv.textContent = text;
+            
+            messageDiv.appendChild(timeDiv);
+            messageDiv.appendChild(textDiv);
+            messagesDiv.appendChild(messageDiv);
+        }
 
         async function main() {
             try {
@@ -77,18 +163,26 @@
                 await room.connect(url, token);
                 statusDiv.textContent = `Connected to ${roomName}. Waiting for video...`;
 
-                // 3. Handle existing participants in the room
+                // 3. Handle data messages (AI analysis from agent)
+                room.on(RoomEvent.DataReceived, (payload, participant) => {
+                    const decoder = new TextDecoder();
+                    const message = decoder.decode(payload);
+                    console.log('Received analysis:', message);
+                    addMessage(message);
+                });
+
+                // 4. Handle existing participants in the room
                 room.remoteParticipants.forEach(participant => {
                     handleParticipant(participant);
                 });
 
-                // 4. Handle new participants joining the room
+                // 5. Handle new participants joining the room
                 room.on(RoomEvent.ParticipantConnected, (participant) => {
                     statusDiv.textContent = `Participant ${participant.identity} joined.`;
                     handleParticipant(participant);
                 });
 
-                // 5. Handle participants leaving
+                // 6. Handle participants leaving
                 room.on(RoomEvent.ParticipantDisconnected, (participant) => {
                     statusDiv.textContent = `Participant ${participant.identity} left.`;
                     // Remove video elements associated with the disconnected participant

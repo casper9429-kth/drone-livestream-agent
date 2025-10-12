@@ -19,7 +19,7 @@ logger = logging.getLogger("drone-agent")
 
 # Frame capture settings
 FRAMES_DIR = Path("frames")
-FRAME_INTERVAL = 1.5  # seconds
+FRAME_INTERVAL = 7.0  # seconds - Increased to 7s to stay within Gemini free tier (10 requests/min)
 
 # Gemini configuration
 MODEL = "gemini-2.5-flash"  # Latest Gemini 2.5 Flash model
@@ -72,15 +72,17 @@ async def analyze_frame_with_gemini(pil_image: Image.Image) -> str:
         return f"Error: {str(e)}"
 
 
-async def process_video_frames(video_stream: rtc.VideoStream):
+async def process_video_frames(video_stream: rtc.VideoStream, room: rtc.Room):
     """
     Process video frames from the stream and save them to disk.
     Keeps up with real-time stream by discarding intermediate frames.
     Analyzes frames with Gemini AI in parallel - always using the LATEST frame.
+    Sends analysis results to frontend via LiveKit chat.
     """
     FRAMES_DIR.mkdir(exist_ok=True)
     logger.info(f"📸 Starting frame capture to {FRAMES_DIR.absolute()}")
     logger.info(f"🤖 Gemini AI vision analysis enabled (parallel processing - latest frame only)")
+    logger.info(f"💬 Chat enabled - analysis will be sent to frontend")
     
     # Fixed filename that will be overwritten
     filename = "current_frame.jpg"
@@ -115,6 +117,17 @@ async def process_video_frames(video_stream: rtc.VideoStream):
                 logger.info(f"🔍 Analyzing latest frame #{frame_num}...")
                 analysis = await analyze_frame_with_gemini(rgb_image)
                 logger.info(f"🎯 VISION ANALYSIS (Frame #{frame_num}):\n{analysis}\n{'='*60}")
+                
+                # Send analysis to frontend via LiveKit chat
+                try:
+                    await room.local_participant.publish_data(
+                        analysis.encode('utf-8'),
+                        reliable=True,
+                        destination_identities=[]  # Broadcast to all participants
+                    )
+                    logger.info(f"💬 Analysis sent to frontend")
+                except Exception as chat_error:
+                    logger.error(f"❌ Failed to send chat message: {chat_error}")
                 
             except asyncio.CancelledError:
                 break
@@ -226,7 +239,7 @@ async def entrypoint(ctx: JobContext):
     logger.info("✅ Agent is active and monitoring the room...")
     if video_track:
         video_stream = rtc.VideoStream(video_track)
-        await process_video_frames(video_stream)
+        await process_video_frames(video_stream, ctx.room)
     else:
         logger.error("❌ No video track found")
         await asyncio.sleep(float('inf'))
