@@ -195,7 +195,7 @@ class ViewerServerHandler(SimpleHTTPRequestHandler):
         asyncio.run(self._dispatch_agent())
     
     async def _dispatch_agent(self):
-        """Dispatch the drone agent to the room"""
+        """Dispatch the drone agent to the room only if not already present"""
         try:
             lk_api = api.LiveKitAPI(
                 url=LIVEKIT_URL,
@@ -203,6 +203,36 @@ class ViewerServerHandler(SimpleHTTPRequestHandler):
                 api_secret=LIVEKIT_API_SECRET
             )
             
+            # Check if agent already exists in the room
+            try:
+                room_info = await lk_api.room.list_participants(
+                    api.ListParticipantsRequest(room=ROOM_NAME)
+                )
+                
+                print(f"   🔍 Checking room participants: {len(room_info.participants)} found")
+                
+                # Look for existing agent participant
+                for participant in room_info.participants:
+                    print(f"      - Participant: identity='{participant.identity}', name='{participant.name}', kind={participant.kind}")
+                    
+                    # Check if participant is an agent (by kind or identity pattern)
+                    if participant.kind == api.ParticipantInfo.Kind.AGENT:
+                        print(f"   ℹ️  Agent '{participant.identity}' already active (by kind), skipping dispatch")
+                        await lk_api.aclose()
+                        return
+                    
+                    if "agent" in participant.identity.lower() or "drone-agent" in participant.identity:
+                        print(f"   ℹ️  Agent '{participant.identity}' already active (by identity), skipping dispatch")
+                        await lk_api.aclose()
+                        return
+                
+                print(f"   ✓ No agent found in room, proceeding with dispatch")
+                        
+            except Exception as list_error:
+                print(f"   ⚠️  Could not list participants: {list_error}")
+                # Continue with dispatch if we can't check (fail-safe)
+            
+            # No agent found, dispatch new one
             request = api.CreateAgentDispatchRequest(
                 room=ROOM_NAME,
                 agent_name="drone-agent",
@@ -212,6 +242,7 @@ class ViewerServerHandler(SimpleHTTPRequestHandler):
             await lk_api.agent_dispatch.create_dispatch(request)
             print(f"   🤖 Agent 'drone-agent' dispatched to room: {ROOM_NAME}")
             await lk_api.aclose()
+            
         except Exception as e:
             print(f"   ⚠️  Failed to dispatch agent: {e}")
 

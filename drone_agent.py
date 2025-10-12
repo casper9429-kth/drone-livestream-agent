@@ -19,12 +19,16 @@ logger = logging.getLogger("drone-agent")
 
 # Frame capture settings
 FRAMES_DIR = Path("frames")
-FRAME_INTERVAL = 6.0  # seconds - Increased to 7s to stay within Gemini free tier (10 requests/min)
+FRAME_INTERVAL = 6.0  # seconds - capture frames frequently
 
 # Gemini configuration
 MODEL = "gemini-2.5-flash-lite"  # FASTEST model - optimized for speed (separate quota pool)
 # MODEL = "gemini-2.5-pro"
 # MODEL = "gemini-2.5-flash"
+
+# Rate limiting for Gemini API
+MAX_REQUESTS_PER_MINUTE = 12  # Conservative rate for stability
+MIN_TIME_BETWEEN_REQUESTS = 60.0 / MAX_REQUESTS_PER_MINUTE  # 5 seconds between requests
 
 # Initialize Gemini client
 gemini_client = genai.Client(
@@ -92,6 +96,7 @@ async def process_video_frames(video_stream: rtc.VideoStream, room: rtc.Room):
     FRAMES_DIR.mkdir(exist_ok=True)
     logger.info(f"📸 Starting frame capture to {FRAMES_DIR.absolute()}")
     logger.info(f"🤖 Gemini AI vision analysis enabled (parallel processing - latest frame only)")
+    logger.info(f"⏱️ Rate limiting: {MAX_REQUESTS_PER_MINUTE} requests/min (1 every {MIN_TIME_BETWEEN_REQUESTS:.1f}s)")
     logger.info(f"💬 Chat enabled - analysis will be sent to frontend")
     
     # Fixed filename that will be overwritten
@@ -105,9 +110,14 @@ async def process_video_frames(video_stream: rtc.VideoStream, room: rtc.Room):
     latest_frame = {"num": 0, "image": None, "pending": False}
     latest_frame_lock = asyncio.Lock()
     
-    # Background task for AI analysis
+    # Rate limiting state
+    last_api_call_time = 0
+    
+    # Background task for AI analysis with rate limiting
     async def analyze_frames():
-        """Background task that continuously analyzes the LATEST frame"""
+        """Background task that continuously analyzes the LATEST frame with rate limiting"""
+        nonlocal last_api_call_time
+        
         while True:
             try:
                 # Wait a bit before checking for new frame
@@ -123,8 +133,20 @@ async def process_video_frames(video_stream: rtc.VideoStream, room: rtc.Room):
                     rgb_image = latest_frame["image"]
                     latest_frame["pending"] = False
                 
+                # Rate limiting: Ensure minimum time between API calls
+                current_time = asyncio.get_event_loop().time()
+                time_since_last_call = current_time - last_api_call_time
+                
+                if time_since_last_call < MIN_TIME_BETWEEN_REQUESTS:
+                    wait_time = MIN_TIME_BETWEEN_REQUESTS - time_since_last_call
+                    logger.info(f"⏱️ Rate limiting: waiting {wait_time:.1f}s before next API call")
+                    await asyncio.sleep(wait_time)
+                
+                # Update last API call time
+                last_api_call_time = asyncio.get_event_loop().time()
+                
                 # Analyze the frame (outside the lock so capture can continue)
-                logger.info(f"🔍 Analyzing latest frame #{frame_num}...")
+                logger.info(f"🔍 Analyzing latest frame #{frame_num}... (rate: {MAX_REQUESTS_PER_MINUTE} req/min)")
                 analysis = await analyze_frame_with_gemini(rgb_image)
                 logger.info(f"🎯 VISION ANALYSIS (Frame #{frame_num}):\n{analysis}\n{'='*60}")
                 
