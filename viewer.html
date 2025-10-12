@@ -3,95 +3,272 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LiveKit Drone Viewer</title>
+    <title>Surwera - Autonomous Surveillance System</title>
     <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background-color: #1a1a1a;
-            color: #e0e0e0;
+        * {
             margin: 0;
             padding: 0;
+            box-sizing: border-box;
+        }
+        
+        html {
+            font-size: 16px;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: #000000;
+            color: #e0e0e0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+        
+        /* Header with Surwera branding */
+        header {
+            background: rgba(0, 0, 0, 0.95);
+            backdrop-filter: blur(10px);
+            padding: 15px 20px;
+            border-bottom: 2px solid #1a1a1a;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.8);
+        }
+        
+        .header-content {
+            max-width: 100%;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        
+        .logo-section {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .logo {
+            height: 40px;
+            width: auto;
+        }
+        
+        .tagline {
+            font-size: 0.85em;
+            color: #4a9eff;
+            font-weight: 500;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+        
+        main {
+            flex: 1;
             display: flex;
             flex-direction: column;
             align-items: center;
+            padding: 0;
+            max-width: 100%;
+            margin: 0 auto;
+            width: 100%;
         }
+        
         h1 {
-            margin: 20px 0;
+            font-size: clamp(1.5em, 5vw, 2em);
+            margin-bottom: 10px;
+            background: linear-gradient(135deg, #4a9eff 0%, #00d4ff 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            font-weight: 700;
+            text-align: center;
         }
+        
+        .subtitle {
+            color: #888;
+            margin-bottom: 20px;
+            font-size: clamp(0.9em, 3vw, 1.1em);
+            text-align: center;
+        }
+        
         #video-container {
+            position: relative;
             display: flex;
             flex-wrap: wrap;
             justify-content: center;
-            gap: 20px;
             width: 100%;
-            max-width: 1920px;
+            height: calc(100vh - 80px - 60px); /* Full height minus header and footer */
+            max-width: 100vw;
+            margin: 0;
+            padding: 0;
         }
+        
+        .video-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+        
         video {
             background-color: #000;
-            border-radius: 8px;
             width: 100%;
-            max-width: 1280px;
-            height: auto;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+            height: 100%;
+            object-fit: cover; /* Fill the screen, crop to fit */
+            display: block;
+            border: none;
+            border-radius: 0;
+            box-shadow: none;
         }
+        
         #status {
-            margin-top: 20px;
-            padding: 10px 20px;
-            background-color: #333;
-            border-radius: 5px;
-        }
-        #chat-container {
-            width: 100%;
-            max-width: 1280px;
-            margin-top: 20px;
-            padding: 20px;
-            background-color: #2a2a2a;
+            padding: clamp(8px, 2vw, 12px) clamp(16px, 4vw, 24px);
+            background: rgba(0, 0, 0, 0.9);
             border-radius: 8px;
+            border: 1px solid #1a1a1a;
+            font-size: clamp(0.85em, 2vw, 0.95em);
             box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+            text-align: center;
+            margin: 15px;
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 5;
         }
+        
+        #chat-container {
+            position: absolute;
+            bottom: clamp(20px, 4vw, 40px);
+            left: 50%;
+            transform: translateX(-50%);
+            max-width: min(700px, 85%);
+            padding: clamp(16px, 4vw, 24px) clamp(20px, 5vw, 32px);
+            background: rgba(0, 0, 0, 0.9);
+            backdrop-filter: blur(20px);
+            border-radius: clamp(10px, 2.5vw, 16px);
+            box-shadow: 0 12px 48px rgba(0, 0, 0, 0.9);
+            border: 2px solid rgba(74, 158, 255, 0.4);
+            z-index: 10;
+        }
+        
         #chat-title {
-            font-size: 1.2em;
-            font-weight: bold;
-            margin-bottom: 15px;
-            color: #4a9eff;
+            display: none; /* Hide the title */
         }
+        
         #messages {
             display: flex;
             flex-direction: column;
         }
+        
         .message {
-            padding: 12px 16px;
-            border-radius: 6px;
-            background-color: #333;
+            padding: clamp(14px, 3vw, 18px) clamp(18px, 4vw, 24px);
+            border-radius: clamp(8px, 2vw, 12px);
+            background: rgba(0, 0, 0, 0.8);
             border-left: 4px solid #4a9eff;
-            animation: slideIn 0.3s ease-out;
+            animation: slideIn 0.4s ease-out;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+            text-align: center;
         }
+        
         .message.alert {
-            background-color: #4a1a1a;
+            background: rgba(40, 10, 10, 0.9);
             border-left-color: #ff4444;
             font-weight: bold;
+            box-shadow: 0 4px 20px rgba(255, 68, 68, 0.4);
         }
+        
         .message.clear {
-            background-color: #1a3a1a;
+            background: rgba(10, 30, 10, 0.9);
             border-left-color: #44ff44;
+            box-shadow: 0 4px 20px rgba(68, 255, 68, 0.3);
         }
+        
         .message-time {
-            font-size: 0.8em;
+            font-size: clamp(0.75em, 2vw, 0.85em);
             color: #888;
-            margin-bottom: 4px;
+            margin-bottom: 8px;
+            font-weight: 500;
+            text-align: center;
         }
+        
         .message-text {
-            font-size: 1em;
-            line-height: 1.4;
+            font-size: clamp(0.95em, 2.5vw, 1.1em);
+            line-height: 1.5;
+            word-wrap: break-word;
+            text-align: center;
         }
+        
         @keyframes slideIn {
             from {
                 opacity: 0;
-                transform: translateX(-20px);
+                transform: translateY(-10px);
             }
             to {
                 opacity: 1;
-                transform: translateX(0);
+                transform: translateY(0);
+            }
+        }
+        
+        /* Footer */
+        footer {
+            background: rgba(0, 0, 0, 0.95);
+            padding: 15px 20px;
+            text-align: center;
+            border-top: 1px solid #1a1a1a;
+            margin-top: auto;
+        }
+        
+        footer p {
+            color: #888;
+            font-size: clamp(0.8em, 2vw, 0.9em);
+        }
+        
+        footer a {
+            color: #4a9eff;
+            text-decoration: none;
+        }
+        
+        footer a:hover {
+            text-decoration: underline;
+        }
+        
+        /* Responsive adjustments */
+        @media (max-width: 768px) {
+            header {
+                padding: 10px 15px;
+            }
+            
+            .logo {
+                height: 35px;
+            }
+            
+            .tagline {
+                font-size: 0.75em;
+            }
+            
+            #video-container {
+                height: calc(100vh - 60px - 50px);
+            }
+            
+            #chat-container {
+                max-width: 90%;
+                bottom: clamp(15px, 3vw, 25px);
+            }
+        }
+        
+        @media (max-width: 480px) {
+            .tagline {
+                display: none; /* Hide tagline on very small screens */
+            }
+            
+            #chat-title::before {
+                display: none; /* Hide emoji on small screens */
+            }
+            
+            #video-container {
+                height: calc(100vh - 55px - 45px);
             }
         }
     </style>
@@ -99,22 +276,53 @@
     <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
 </head>
 <body>
-    <h1>LiveKit Drone Viewer</h1>
-    <div id="status">Connecting...</div>
-    <div id="video-container"></div>
-    <div id="chat-container">
-        <div id="chat-title">🤖 AI Security Analysis</div>
-        <div id="messages"></div>
-    </div>
+    <header>
+        <div class="header-content">
+            <div class="logo-section">
+                <img src="https://surwera.com/assets/Surwera_logo-54eca6cf.png" alt="Surwera" class="logo">
+                <span class="tagline">The New Era of Surveillance</span>
+            </div>
+        </div>
+    </header>
+    
+    <main>
+        <div id="status">Connecting...</div>
+        <div id="video-container">
+            <!-- Videos will be inserted here with chat overlay -->
+        </div>
+    </main>
+    
+    <footer>
+        <p>© 2025 Surwera. All rights reserved. | <a href="mailto:info@surwera.com">info@surwera.com</a></p>
+    </footer>
 
     <script>
         const { Room, RoomEvent } = LivekitClient;
 
         const videoContainer = document.getElementById('video-container');
         const statusDiv = document.getElementById('status');
-        const messagesDiv = document.getElementById('messages');
+        let messagesDiv = null; // Will be created with video wrapper
+        
+        function createChatOverlay() {
+            const chatContainer = document.createElement('div');
+            chatContainer.id = 'chat-container';
+            
+            const chatTitle = document.createElement('div');
+            chatTitle.id = 'chat-title';
+            chatTitle.textContent = 'AI Security Analysis';
+            
+            messagesDiv = document.createElement('div');
+            messagesDiv.id = 'messages';
+            
+            chatContainer.appendChild(chatTitle);
+            chatContainer.appendChild(messagesDiv);
+            
+            return chatContainer;
+        }
 
         function addMessage(text) {
+            if (!messagesDiv) return; // Chat overlay not created yet
+            
             // Clear all previous messages - only show the latest
             messagesDiv.innerHTML = '';
             
@@ -212,9 +420,22 @@
         function handleTrackSubscribed(track, publication, participant) {
             if (track.kind === 'video') {
                 statusDiv.textContent = `Video stream received from ${participant.identity}!`;
+                
+                // Create wrapper for video + overlay
+                const wrapper = document.createElement('div');
+                wrapper.className = 'video-wrapper';
+                wrapper.dataset.participantId = participant.sid;
+                
+                // Attach video
                 const videoElement = track.attach();
-                videoElement.dataset.participantId = participant.sid; // Tag element for easy removal
-                videoContainer.appendChild(videoElement);
+                videoElement.dataset.participantId = participant.sid;
+                wrapper.appendChild(videoElement);
+                
+                // Add chat overlay
+                const chatOverlay = createChatOverlay();
+                wrapper.appendChild(chatOverlay);
+                
+                videoContainer.appendChild(wrapper);
             }
         }
 
