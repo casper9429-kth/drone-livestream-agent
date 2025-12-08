@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import itertools
 from pathlib import Path
 
 from livekit import rtc
@@ -30,11 +31,33 @@ MODEL = "gemini-2.5-flash-lite"  # FASTEST model - optimized for speed (separate
 MAX_REQUESTS_PER_MINUTE = 12  # Conservative rate for stability
 MIN_TIME_BETWEEN_REQUESTS = 60.0 / MAX_REQUESTS_PER_MINUTE  # 5 seconds between requests
 
-# Initialize Gemini client
-gemini_client = genai.Client(
-    http_options={"api_version": "v1alpha"},
-    api_key=os.environ.get("GEMINI_API_KEY"),
-)
+# Initialize Gemini clients with load balancing
+api_keys = [
+    os.environ.get("GOOGLE_API_KEY1"),
+    os.environ.get("GOOGLE_API_KEY2"),
+    os.environ.get("GOOGLE_API_KEY3"),
+    os.environ.get("GOOGLE_API_KEY4"),
+]
+
+# Filter out None values and add fallback
+valid_api_keys = [k for k in api_keys if k]
+if not valid_api_keys:
+    fallback = os.environ.get("GEMINI_API_KEY")
+    if fallback:
+        valid_api_keys.append(fallback)
+    else:
+        logger.warning("⚠️ No Google API keys found in environment variables!")
+
+# Create a pool of clients
+gemini_clients = [
+    genai.Client(
+        http_options={"api_version": "v1alpha"},
+        api_key=key,
+    ) for key in valid_api_keys
+]
+
+# Create a cycle iterator for round-robin distribution
+client_cycle = itertools.cycle(gemini_clients) if gemini_clients else None
 
 # System prompt for drone video analysis
 # System prompt for Gemini vision analysis
@@ -57,12 +80,18 @@ async def analyze_frame_with_gemini(pil_image: Image.Image) -> str:
     Returns the analysis text.
     """
     try:
+        if not client_cycle:
+            return "Error: No API keys configured"
+
+        # Select next client for load balancing
+        client = next(client_cycle)
+
         # Create prompt combining system instructions and user request
         prompt = f"{SYSTEM_PROMPT}\n\nAnalyze this drone footage frame and provide your observations:"
         
         # Generate content with Gemini using PIL Image directly
         response = await asyncio.to_thread(
-            gemini_client.models.generate_content,
+            client.models.generate_content,
             model=MODEL,
             contents=[prompt, pil_image]
         )
